@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="92 88 216 224" role="img" aria-labelledby="title">
+  <title id="title">Spectre</title>
+  <defs>
+    <path id="link" d="M100 196v-86l14-14h172l14 14v52h-28v-38H128v72z"/>
+  </defs>
+  <g fill="#b6d2ff">
+    <use href="#link"/>
+    <use href="#link" transform="rotate(180 200 200)"/>
+    <path fill-rule="evenodd" d="M154 250v-86l14-14h64l14 14v86l-23-20-23 20-23-20zM173 176v22h18v-22zM209 176v22h18v-22z"/>
+  </g>
+</svg>

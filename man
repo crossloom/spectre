@@ -1,0 +1,128 @@
+spectre(3)                 library functions manual                 spectre(3)
+
+name
+       spectre - browser network stacks as a go library
+
+synopsis
+       import "github.com/crossloom/spectre/pkg/spectre"
+       import "github.com/crossloom/spectre/cronet"
+
+       lib, err := cronet.Fetch(ctx, "")
+       c, err := cronet.New(spectre.Config{Library: lib, ...})
+       s, err := c.Open(ctx, header)
+
+description
+       spectre opens streams to a server through the network code of a
+       browser, for the client side of crossloom transports. tls and http/2
+       are done by the library of the browser. a stream is a post: its request
+       body is what is written, its response body is what is read.
+
+       the library is a file that is loaded when the program runs. everything
+       is go with CGO_ENABLED=0, but on linux the program is linked to glibc
+       and does not run on musl.
+
+config
+       everything but the root cas is required.
+
+       library: file          from Fetch, or of your own
+       url: https url         the streams are posted to it
+       dial: function         makes the tcp connection. gets the host and port
+                              of url and resolves the name itself
+       root cas: pem          trusted instead of the browser's own
+       user agent: text       unless a stream has a user-agent header
+       stream window: bytes   http/2 flow control, 65535 to 2^31-1. what the
+       conn window: bytes     server may send before it is read, on a stream
+                              and on the connection
+
+client
+       Open(ctx, header) starts a stream and returns when the request is on
+       its way, before the response. ctx limits only Open.
+
+       the first Open makes the connection and the others wait for it. after
+       the connection is lost the next Open makes another. there is one tls
+       connection for all streams. if the server retires it, its streams go on
+       until they end, next to one new connection; a third is not made, and
+       Open waits.
+
+       a failed dial or handshake is not repeated, by the library of the
+       browser neither. Open returns the error, and when to try again is for
+       the caller to decide. streams of a lost connection return errors and
+       are not resumed.
+
+       CloseConnections ends the connection with its streams. the client can
+       still be used. Close ends everything and returns when it is gone.
+
+stream
+       a net.Conn with two more methods. Read, Write and the deadlines may be
+       used by several goroutines.
+
+       CloseWrite             ends the request body
+       Response               waits for the response headers, up to the read
+                              deadline
+
+       Read returns io.EOF after the server has ended the response. if the
+       server goes on reading the request, EOF comes only after CloseWrite.
+       what is written after the server has reset the request without an
+       error is dropped.
+
+       Write returns when the data is on its way, so the windows of the server
+       hold it back. Close resets a stream that is not finished.
+
+errors
+       StatusError            the server did not answer 200. has the status
+                              and the headers
+       ErrRefused             the server did not take the stream and processed
+                              nothing of it, as when it retires the connection
+       cronet.Error           a number of chromium, such as
+                              ERR_CONNECTION_RESET
+
+       after Close of the stream or the client it is net.ErrClosed, after a
+       deadline os.ErrDeadlineExceeded.
+
+cronet
+       the network stack of chromium. Fetch(ctx, dir) downloads the library
+       that cronet/library.json has for the system, checks its sha256 and
+       returns its path. what is there already is not downloaded again. the
+       default dir is /var/cache/spectre for root, ~/.cache/spectre for others
+       on linux, and the cache directory of the user on other systems.
+
+       a process can load one cronet library, for any number of clients.
+
+       linux      386, amd64, arm, arm64, loong64, riscv64
+       windows    amd64, arm64
+       macos      amd64, arm64. Fetch has no library, see building
+
+       set by chromium and not by the config:
+
+       handshake              30 seconds
+       idle connection        a stream opened after 10 seconds without data
+                              sends a ping. no answer in 10 seconds ends the
+                              connection
+       write                  small writes are gathered for a millisecond
+       certificates           those under the root cas have to follow the rules
+                              for public ones. issued since march 15, 2026
+                              they are valid for at most 200 days
+       request headers        lowercase, sorted by name. nothing is added but
+                              user-agent
+       messages               errors are also printed to stderr
+
+       nginx retires a connection after keepalive_requests streams, 1000 by
+       default, and after keepalive_time, an hour.
+
+building
+       go tool mage library   download the library into bin/
+       go tool mage dylib     link bin/libcronet.dylib on macos, with the
+                              command line tools of xcode
+       go tool mage test      real traffic to nginx on linux and to the server
+                              of go. SPECTRE_CRONET is the library to use
+                              instead of the downloaded one
+
+       go tool mage update    look for a newer library. ci does it every day
+                              and opens a pull request
+       go tool mage verify    download the libraries of all systems and check
+                              them
+
+see also
+       third-party, crossloom(1), maquiladora(3), croll(3)
+
+spectre(3)
