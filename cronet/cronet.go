@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/crossloom/spectre/pkg/spectre"
@@ -43,6 +44,7 @@ type Client struct {
 	open          map[*stream]struct{}
 	waiting       int // calls of Open
 	start         *start
+	owed          int // spare connections that ended starts have not been asked for
 	local, remote net.Addr
 }
 
@@ -226,6 +228,9 @@ func (c *Client) run(st *start) {
 	}
 	c.mu.Lock()
 	c.start = nil
+	if st.dialed && time.Since(st.began) >= spareAfter {
+		c.owed = max(0, c.owed+1)
+	}
 	s, conn, ok := st.s, st.conn, closed(st.s.ready)
 	if conn != nil && ok {
 		c.local, c.remote = conn.LocalAddr(), conn.RemoteAddr()

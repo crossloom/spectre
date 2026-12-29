@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"time"
 )
 
 // one Open getting onto the connection, and the one dial it may cause
 type start struct {
+	began    time.Time
 	header   *headerArray
 	ctx      context.Context // for the dial
 	cancel   context.CancelFunc
@@ -39,8 +41,11 @@ const (
 	stray = -11
 )
 
+// chromium wants a spare connection when the first takes 250 ms
+const spareAfter = 240 * time.Millisecond
+
 func newStart(ctx context.Context, h *headerArray) *start {
-	st := &start{header: h, done: make(chan struct{}), orphaned: make(chan struct{})}
+	st := &start{began: time.Now(), header: h, done: make(chan struct{}), orphaned: make(chan struct{})}
 	st.ctx, st.cancel = context.WithCancel(ctx)
 	return st
 }
@@ -77,8 +82,10 @@ func (st *start) release(started bool) {
 // connection. it owns the socket it gets.
 //
 // chromium dials more often than it is asked to: a spare connection when the
-// first takes over 250 ms, and a second try after a failed handshake. neither
-// is made here
+// first takes long, and a second try after a failed handshake. neither is made
+// here. the call for a spare can come when its start has ended and the next one
+// is there, so after a long start one call is refused. if it was no spare, the
+// start is launched again
 func connect(engine uintptr, _ *byte, _ uint16) int {
 	v, ok := clients.Load(engine)
 	if !ok {
@@ -87,7 +94,8 @@ func connect(engine uintptr, _ *byte, _ uint16) int {
 	c := v.(*Client)
 	c.mu.Lock()
 	st := c.start
-	if st == nil {
+	if st == nil || !st.dialed && c.owed > 0 {
+		c.owed = max(0, c.owed-1)
 		c.mu.Unlock()
 		return stray
 	}
@@ -95,6 +103,9 @@ func connect(engine uintptr, _ *byte, _ uint16) int {
 		spare := st.conn == nil && st.err == nil || st.conn != nil && st.sock.open()
 		if !spare && st.err == nil {
 			st.err = errHandshake
+		}
+		if spare {
+			c.owed--
 		}
 		c.mu.Unlock()
 		if !spare {
