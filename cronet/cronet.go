@@ -44,7 +44,8 @@ type Client struct {
 	open          map[*stream]struct{}
 	waiting       int // calls of Open
 	start         *start
-	owed          int // spare connections that ended starts have not been asked for
+	owed          int       // spare connections that ended starts have not been asked for
+	slow          time.Time // end of the last start that may have asked for one
 	local, remote net.Addr
 }
 
@@ -229,7 +230,7 @@ func (c *Client) run(st *start) {
 	c.mu.Lock()
 	c.start = nil
 	if st.dialed && time.Since(st.began) >= spareAfter {
-		c.owed = max(0, c.owed+1)
+		c.owed, c.slow = max(0, c.owed+1), time.Now()
 	}
 	s, conn, ok := st.s, st.conn, closed(st.s.ready)
 	if conn != nil && ok {

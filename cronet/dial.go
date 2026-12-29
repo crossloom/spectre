@@ -44,6 +44,13 @@ const (
 // chromium wants a spare connection when the first takes 250 ms
 const spareAfter = 240 * time.Millisecond
 
+// for this long after such a start a call may still be for its spare. it waits
+// to see if the start it finds gets the connection there is
+const (
+	lateFor  = time.Second
+	lateWait = 100 * time.Millisecond
+)
+
 func newStart(ctx context.Context, h *headerArray) *start {
 	st := &start{began: time.Now(), header: h, done: make(chan struct{}), orphaned: make(chan struct{})}
 	st.ctx, st.cancel = context.WithCancel(ctx)
@@ -94,7 +101,16 @@ func connect(engine uintptr, _ *byte, _ uint16) int {
 	c := v.(*Client)
 	c.mu.Lock()
 	st := c.start
-	if st == nil || !st.dialed && c.owed > 0 {
+	if st != nil && !st.dialed && c.owed <= 0 && time.Since(c.slow) < lateFor {
+		c.mu.Unlock()
+		select {
+		case <-st.done: // it had a connection
+			return stray
+		case <-time.After(lateWait):
+		}
+		c.mu.Lock()
+	}
+	if c.start != st || st == nil || !st.dialed && c.owed > 0 {
 		c.owed = max(0, c.owed-1)
 		c.mu.Unlock()
 		return stray
