@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -352,6 +353,16 @@ func (r *relay) open() int {
 	return len(r.conns)
 }
 
+// gone waits for the end of all connections
+func (r *relay) gone(t *testing.T) {
+	t.Helper()
+	for from := time.Now(); r.open() > 0; time.Sleep(10 * time.Millisecond) {
+		if time.Since(from) > soon {
+			t.Fatal("a connection nobody needs is still there")
+		}
+	}
+}
+
 func (r *relay) cut() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -439,6 +450,9 @@ func startGo(t *testing.T, e *env, backend http.Handler, http2 bool) string {
 }
 
 func sum(b []byte) string {
-	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:])
+	h := sha256.New()
+	for part := range slices.Chunk(b, 1<<20) { // the runtime cannot interrupt a longer one
+		h.Write(part)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }

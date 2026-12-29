@@ -13,7 +13,9 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -109,6 +111,45 @@ func slowDial(t *testing.T, e *env) {
 	e.relay.want(t, 1)
 }
 
+// Spare is for a browser that asks for a spare connection when the first takes
+// over 250 ms, with asks that come when the first is ready
+func Spare(t *testing.T, library string, new New) {
+	e := newEnv(t, library, new, goServer)
+	rounds := 10
+	if testing.Short() {
+		rounds = 3
+	}
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			var dials atomic.Int32
+			conf := e.config("/s/echo")
+			conf.Dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+				dials.Add(1)
+				time.Sleep(300 * time.Millisecond)
+				return (&net.Dialer{}).DialContext(ctx, network, e.relay.addr)
+			}
+			c := e.client(t, conf)
+			for n := range rounds {
+				for range 100 {
+					s, err := tryOpen(t, c)
+					if err != nil {
+						t.Errorf("round %d: %v", n, err)
+						return
+					}
+					s.Close()
+				}
+				if got := int(dials.Load()); got != n+1 {
+					t.Errorf("%d dials in %d rounds", got, n+1)
+					return
+				}
+				c.CloseConnections()
+			}
+		})
+	}
+	wg.Wait()
+}
+
 func cut(t *testing.T, e *env) {
 	c := e.client(t, e.config("/s/echo"))
 	for n, how := range []func(){e.relay.cut, c.CloseConnections} {
@@ -139,6 +180,7 @@ func cut(t *testing.T, e *env) {
 			}
 			s.Close()
 		}
+		e.relay.gone(t)
 		batch(t, c, 20)
 		e.relay.want(t, n+2)
 	}
@@ -463,14 +505,6 @@ func cancel(t *testing.T, e *env) {
 		}
 		return err
 	}
-	gone := func() {
-		t.Helper()
-		for from := time.Now(); e.relay.open() > 0; time.Sleep(10 * time.Millisecond) {
-			if time.Since(from) > soon {
-				t.Fatal("the connection nobody waits for is still there")
-			}
-		}
-	}
 
 	e.relay.set(func() { e.relay.delay = time.Hour })
 	if err := tryUntil(func() bool { return e.relay.dials > 0 }); !errors.Is(err, context.Canceled) {
@@ -480,7 +514,7 @@ func cancel(t *testing.T, e *env) {
 	if err := tryUntil(func() bool { return len(e.relay.hello) > 0 }); !errors.Is(err, context.Canceled) {
 		t.Errorf("open during the handshake: %v", err)
 	}
-	gone()
+	e.relay.gone(t)
 	e.relay.want(t, 1)
 
 	// others can come at any moment of the end of an open
@@ -494,7 +528,7 @@ func cancel(t *testing.T, e *env) {
 		t.Error(err)
 	}
 	c.Close()
-	gone()
+	e.relay.gone(t)
 	e.relay.set(func() { e.relay.hello, e.relay.dials, e.relay.most = nil, 0, 0 })
 	c = e.client(t, e.config("/s/echo"))
 
@@ -725,6 +759,8 @@ func transfer(t *testing.T, e *env) {
 
 func random(n int) []byte {
 	b := make([]byte, n)
-	rand.Read(b)
+	for part := range slices.Chunk(b, 1<<20) { // the runtime cannot interrupt a longer one
+		rand.Read(part)
+	}
 	return b
 }
