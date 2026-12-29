@@ -120,14 +120,18 @@ func Spare(t *testing.T, library string, new New) {
 		rounds = 3
 	}
 	var wg sync.WaitGroup
-	for range 16 {
+	for i := range 16 {
 		wg.Go(func() {
 			var dials atomic.Int32
 			conf := e.config("/s/echo")
 			conf.Dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
 				dials.Add(1)
 				time.Sleep(300 * time.Millisecond)
-				return (&net.Dialer{}).DialContext(ctx, network, e.relay.addr)
+				conn, err := (&net.Dialer{}).DialContext(ctx, network, e.relay.addr)
+				if err == nil && i%2 == 0 {
+					conn = struct{ net.Conn }{conn} // one that is no socket
+				}
+				return conn, err
 			}
 			c := e.client(t, conf)
 			for n := range rounds {

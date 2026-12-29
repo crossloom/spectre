@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"reflect"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -22,6 +23,35 @@ func (s socket) open() bool {
 }
 
 func (s socket) close() { windows.Closesocket(s.fd) }
+
+// something was sent on the connection, or it is not known
+func sent(c *net.TCPConn) bool {
+	yes := true
+	raw, err := c.SyscallConn()
+	if err != nil {
+		return yes
+	}
+	raw.Control(func(fd uintptr) {
+		const (
+			tcpInfo     = 0xd8000027 // SIO_TCP_INFO
+			established = 4          // TCPSTATE_ESTABLISHED
+		)
+		var version, got uint32
+		var info struct { // TCP_INFO_v0
+			state, mss                                          uint32
+			age                                                 uint64
+			timestamps                                          bool
+			rtt, minRTT, inFlight, cwnd, sndWnd, rcvWnd, rcvBuf uint32
+			out, in                                             uint64
+			reordered, retrans, fastRetrans, dupAcks, timeouts  uint32
+			synRetrans                                          uint8
+		}
+		err := windows.WSAIoctl(windows.Handle(fd), tcpInfo, (*byte)(unsafe.Pointer(&version)), 4,
+			(*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), &got, nil, 0)
+		yes = err != nil || info.state != established || info.out > 0
+	})
+	return yes
+}
 
 func duplicate(c *net.TCPConn) (socket, error) {
 	// File takes the socket off the completion port of go, where the library's

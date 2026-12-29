@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sync/atomic"
 	"time"
 )
 
@@ -24,8 +25,8 @@ type start struct {
 	dialed   bool
 	lost     bool     // see Client.again
 	conn     net.Conn // held until the end, to break an abandoned handshake
-	sock     socket   // the library's copy of conn
-	err      error    // what the library cannot know
+	lent     loan
+	err      error // what the library cannot know
 }
 
 var (
@@ -40,6 +41,9 @@ const (
 	// stream it was for, and gives its end to whatever stream comes next
 	stray = -11
 )
+
+// how often a call looks whether it can have the connection of another
+const lookEvery = 10 * time.Millisecond
 
 // chromium wants a spare connection when the first takes 250 ms
 const spareAfter = 240 * time.Millisecond
@@ -90,9 +94,9 @@ func (st *start) release(started bool) {
 //
 // chromium dials more often than it is asked to: a spare connection when the
 // first takes long, and a second try after a failed handshake. neither is made
-// here. the call for a spare can come when its start has ended and the next one
-// is there, so after a long start one call is refused. if it was no spare, the
-// start is launched again
+// here. nothing tells what a call is for, and it can come when its start has
+// ended and the next one is there. so a start has one dial, by whoever calls
+// first, and gives the connection to the next call if that one drops it
 func connect(engine uintptr, _ *byte, _ uint16) int {
 	v, ok := clients.Load(engine)
 	if !ok {
@@ -101,7 +105,7 @@ func connect(engine uintptr, _ *byte, _ uint16) int {
 	c := v.(*Client)
 	c.mu.Lock()
 	st := c.start
-	if st != nil && !st.dialed && c.owed <= 0 && time.Since(c.slow) < lateFor {
+	if st != nil && !st.dialed && time.Since(c.slow) < lateFor {
 		c.mu.Unlock()
 		select {
 		case <-st.done: // it had a connection
@@ -110,25 +114,13 @@ func connect(engine uintptr, _ *byte, _ uint16) int {
 		}
 		c.mu.Lock()
 	}
-	if c.start != st || st == nil || !st.dialed && c.owed > 0 {
-		c.owed = max(0, c.owed-1)
+	if st == nil || c.start != st {
 		c.mu.Unlock()
 		return stray
 	}
 	if st.dialed {
-		spare := st.conn == nil && st.err == nil || st.conn != nil && st.sock.open()
-		if !spare && st.err == nil {
-			st.err = errHandshake
-		}
-		if spare {
-			c.owed--
-		}
 		c.mu.Unlock()
-		if !spare {
-			return refused
-		}
-		<-st.done // the stream would get the error
-		return stray
+		return c.another(st)
 	}
 	st.dialed = true
 	c.mu.Unlock()
@@ -156,9 +148,9 @@ func connect(engine uintptr, _ *byte, _ uint16) int {
 		}()
 		return stray
 	}
-	var sock socket
+	var lent loan
 	if r.err == nil {
-		if sock, r.err = share(r.conn); r.err != nil {
+		if lent, r.err = share(r.conn); r.err != nil {
 			r.conn.Close()
 		}
 	}
@@ -170,30 +162,89 @@ func connect(engine uintptr, _ *byte, _ uint16) int {
 	}
 	if closed(st.done) {
 		r.conn.Close()
-		sock.close()
+		lent.sock.close()
 		return stray
 	}
-	st.conn, st.sock = r.conn, sock
-	return int(sock.fd)
+	st.conn, st.lent = r.conn, lent
+	return int(lent.sock.fd)
+}
+
+// another call for a start that has its dial
+func (c *Client) another(st *start) int {
+	look := func(first bool) (code int, ok bool) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		switch {
+		case closed(st.done):
+			return stray, true
+		case st.err != nil:
+			return refused, true
+		case st.conn == nil || st.lent.open():
+			return 0, false
+		case st.lent.used():
+			if first {
+				st.err = errHandshake
+			}
+			return refused, first // the stream would get the error of a spare
+		}
+		lent, err := share(st.conn)
+		if err != nil {
+			st.err = err
+			return refused, true
+		}
+		st.lent = lent
+		return int(lent.sock.fd), true
+	}
+	for first := true; ; first = false {
+		if code, ok := look(first); ok {
+			return code
+		}
+		select {
+		case <-st.done:
+		case <-time.After(lookEvery):
+		}
+	}
+}
+
+// a socket the library has
+type loan struct {
+	sock socket
+	open func() bool // it was not closed
+	used func() bool // the library has sent something
 }
 
 // share makes a socket for the library out of a connection: a second handle of
-// a tcp connection, or one end of a pair for any other
-func share(conn net.Conn) (socket, error) {
+// a tcp connection, or one end of a pair for any other. it can be done again if
+// the library has closed the first without using it
+func share(conn net.Conn) (loan, error) {
 	if c, ok := conn.(*net.TCPConn); ok {
-		return duplicate(c)
+		sock, err := duplicate(c)
+		return loan{sock, sock.open, func() bool { return sent(c) }}, err
 	}
 	sock, near, err := pair()
 	if err != nil {
-		return sock, err
+		return loan{}, err
 	}
+	var used atomic.Bool
+	ended := make(chan struct{})
 	go func() {
-		io.Copy(conn, near)
+		defer close(ended)
+		first := make([]byte, 4096)
+		n, _ := near.Read(first)
+		if n == 0 {
+			near.Close()
+			return
+		}
+		used.Store(true)
+		// a tls server is silent until the client has said something
+		go func() {
+			io.Copy(near, conn)
+			near.Close()
+		}()
+		if _, err := conn.Write(first[:n]); err == nil {
+			io.Copy(conn, near)
+		}
 		conn.Close()
 	}()
-	go func() {
-		io.Copy(near, conn)
-		near.Close()
-	}()
-	return sock, nil
+	return loan{sock, func() bool { return !closed(ended) }, used.Load}, nil
 }

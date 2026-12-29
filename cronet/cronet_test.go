@@ -30,7 +30,7 @@ func TestLateSpare(t *testing.T) {
 		spare := c.start != nil && c.start.dialed
 		c.mu.Unlock()
 		if spare {
-			time.Sleep(time.Duration(50+rand.IntN(30)) * time.Millisecond)
+			time.Sleep(time.Duration(50+rand.IntN(600)) * time.Millisecond)
 		}
 		return connect(engine, addr, port)
 	})
