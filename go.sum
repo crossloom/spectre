@@ -1,5 +1,5 @@
-github.com/crossloom/maquiladora v0.0.0-20261227165914-0f1c7ab4b8e4 h1:b4Cv2bKqTud6HMeRUOK6O2Jz17snAlzW4m1FQHd8mSI=
-github.com/crossloom/maquiladora v0.0.0-20261227165914-0f1c7ab4b8e4/go.mod h1:/8JK97q45+JVMZ2WFr4oeuH0fFA4bYt51oisyQAypaA=
+github.com/crossloom/maquiladora v0.2026.1227 h1:mo3NAOzJaDmwcXUol30eLt6KEraDxqrwTooqaY6slao=
+github.com/crossloom/maquiladora v0.2026.1227/go.mod h1:/8JK97q45+JVMZ2WFr4oeuH0fFA4bYt51oisyQAypaA=
 github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 github.com/magefile/mage v1.17.2 h1:fyXVu1eadI8Ap1HCCNgEhJ5McIWiYhLR8uol64ZZc40=
