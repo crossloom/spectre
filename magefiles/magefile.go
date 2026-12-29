@@ -64,7 +64,7 @@ func Dylib() error {
 		return err
 	}
 	clang := map[string]string{"amd64": "x86_64", "arm64": "arm64"}[arch]
-	args := []string{"-dynamiclib", "-arch", clang, "-mmacosx-version-min=12.0", "-o", "bin/libcronet.dylib",
+	args := []string{"-dynamiclib", "-arch", clang, "-mmacosx-version-min=13.0", "-o", "bin/libcronet.dylib",
 		"-Wl,-force_load," + archive, "-Wl,-dead_strip", "-Wl,-exported_symbol,_Cronet_*", "-Wl,-exported_symbol,_bidirectional_stream_*",
 		"-lc++", "-lresolv", "-lbsm", "-lpmenergy", "-lpmsample"}
 	for _, f := range frameworks {
