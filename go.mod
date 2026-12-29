@@ -11,3 +11,5 @@ require (
 require github.com/magefile/mage v1.17.2 // indirect
 
 tool github.com/magefile/mage
+
+retract v0.2026.1229 // can make a second connection
