@@ -1,0 +1,48 @@
+{
+	"version": "154.0.8037.49",
+	"commit": "a90a3010a4c006322fb4feac6058ba3e6588330b",
+	"files": {
+		"linux/386": {
+			"url": "https://raw.githubusercontent.com/SagerNet/cronet-go/a90a3010a4c006322fb4feac6058ba3e6588330b/lib/linux_386/libcronet.so",
+			"sha256": "e2fa9950e0ca947760adb203677a35af5ec58e3dd059e15fcec8f029c46d17c9"
+		},
+		"linux/amd64": {
+			"url": "https://raw.githubusercontent.com/SagerNet/cronet-go/a90a3010a4c006322fb4feac6058ba3e6588330b/lib/linux_amd64/libcronet.so",
+			"sha256": "fcc7c263c15e4276a315dc094f584f8737874387d06830fd9c29e3acf7a44aa9"
+		},
+		"linux/arm": {
+			"url": "https://raw.githubusercontent.com/SagerNet/cronet-go/a90a3010a4c006322fb4feac6058ba3e6588330b/lib/linux_arm/libcronet.so",
+			"sha256": "395374bea0999f0fe8ae6f7f94f584011358899ed974e6dc094b62b77902d647"
+		},
+		"linux/arm64": {
+			"url": "https://raw.githubusercontent.com/SagerNet/cronet-go/a90a3010a4c006322fb4feac6058ba3e6588330b/lib/linux_arm64/libcronet.so",
+			"sha256": "9633c2d0e1e4a41d9ba5da72810d87d6211e12cb6ce126ed5043f288023196b9"
+		},
+		"linux/loong64": {
+			"url": "https://raw.githubusercontent.com/SagerNet/cronet-go/a90a3010a4c006322fb4feac6058ba3e6588330b/lib/linux_loong64/libcronet.so",
+			"sha256": "5babbe23baff6cbaac8fa33898b60eaeeebdb1d1185c417986b13a8a92d21ccd"
+		},
+		"linux/riscv64": {
+			"url": "https://raw.githubusercontent.com/SagerNet/cronet-go/a90a3010a4c006322fb4feac6058ba3e6588330b/lib/linux_riscv64/libcronet.so",
+			"sha256": "0628aeada121c87a089d21b8f75dc4400d3e1bb5b681465bbcc865c2623203cb"
+		},
+		"windows/amd64": {
+			"url": "https://raw.githubusercontent.com/SagerNet/cronet-go/a90a3010a4c006322fb4feac6058ba3e6588330b/lib/windows_amd64/libcronet.dll",
+			"sha256": "605af9efeb8daeab3926f6c3f34e0f075edf31645e2952be2e2a5dca13a97fc2"
+		},
+		"windows/arm64": {
+			"url": "https://raw.githubusercontent.com/SagerNet/cronet-go/a90a3010a4c006322fb4feac6058ba3e6588330b/lib/windows_arm64/libcronet.dll",
+			"sha256": "166e17e0bbc5ae7c86e83628caf8157d02d88cc5009d9a25f41ea8331792a328"
+		}
+	},
+	"static": {
+		"darwin/amd64": {
+			"url": "https://raw.githubusercontent.com/SagerNet/cronet-go/a90a3010a4c006322fb4feac6058ba3e6588330b/lib/darwin_amd64/libcronet.a",
+			"sha256": "7959e707e5405c033338e00562348ce0249ce1be26f05bc62d5755ee8bab0931"
+		},
+		"darwin/arm64": {
+			"url": "https://raw.githubusercontent.com/SagerNet/cronet-go/a90a3010a4c006322fb4feac6058ba3e6588330b/lib/darwin_arm64/libcronet.a",
+			"sha256": "d25cd5f048901cc16abbf875a9ca79ad542656e34c44d184acf4ef8823733be9"
+		}
+	}
+}

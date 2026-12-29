@@ -1,0 +1,172 @@
+package cronet
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+)
+
+// one Open getting onto the connection, and the one dial it may cause
+type start struct {
+	header   *headerArray
+	ctx      context.Context // for the dial
+	cancel   context.CancelFunc
+	done     chan struct{}
+	orphaned chan struct{} // nobody waits for a connection
+
+	// under Client.mu
+	s        *stream
+	unwanted bool // the Open has returned
+	dialed   bool
+	lost     bool     // see Client.again
+	conn     net.Conn // held until the end, to break an abandoned handshake
+	sock     socket   // the library's copy of conn
+	err      error    // what the library cannot know
+}
+
+var (
+	errHandshake = errors.New("the server closed the connection or broke the protocol during the tls handshake")
+	errAborted   = Error(-3)
+)
+
+// what connect returns
+const (
+	refused = -104 // the dial of this start failed, or is not made again
+	// the dial belongs to no start. chromium lets a connection outlive the
+	// stream it was for, and gives its end to whatever stream comes next
+	stray = -11
+)
+
+func newStart(ctx context.Context, h *headerArray) *start {
+	st := &start{header: h, done: make(chan struct{}), orphaned: make(chan struct{})}
+	st.ctx, st.cancel = context.WithCancel(ctx)
+	return st
+}
+
+// what Open returns
+func (st *start) result() error {
+	if closed(st.s.ready) {
+		return nil
+	}
+	err := st.s.failure()
+	if st.err != nil && !errors.Is(err, net.ErrClosed) {
+		err = st.err
+	}
+	return fmt.Errorf("cronet: open: %w", err)
+}
+
+// release gives up our side of the connection. the library has its own, which
+// ends too if the stream has not started
+func (st *start) release(started bool) {
+	if !started {
+		if c, ok := st.conn.(*net.TCPConn); ok {
+			c.CloseRead()
+			c.CloseWrite()
+		}
+		st.conn.Close()
+		return
+	}
+	if _, ok := st.conn.(*net.TCPConn); ok {
+		st.conn.Close() // was duplicated
+	}
+}
+
+// connect is called by the library on a thread of its own when it needs a
+// connection. it owns the socket it gets.
+//
+// chromium dials more often than it is asked to: a spare connection when the
+// first takes over 250 ms, and a second try after a failed handshake. neither
+// is made here
+func connect(engine uintptr, _ *byte, _ uint16) int {
+	v, ok := clients.Load(engine)
+	if !ok {
+		return stray
+	}
+	c := v.(*Client)
+	c.mu.Lock()
+	st := c.start
+	if st == nil {
+		c.mu.Unlock()
+		return stray
+	}
+	if st.dialed {
+		spare := st.conn == nil && st.err == nil || st.conn != nil && st.sock.open()
+		if !spare && st.err == nil {
+			st.err = errHandshake
+		}
+		c.mu.Unlock()
+		if !spare {
+			return refused
+		}
+		<-st.done // the stream would get the error
+		return stray
+	}
+	st.dialed = true
+	c.mu.Unlock()
+
+	type result struct {
+		conn net.Conn
+		err  error
+	}
+	dialed := make(chan result, 1)
+	go func() {
+		conn, err := c.conf.Dial(st.ctx, "tcp", c.conf.Addr)
+		if err == nil && conn == nil {
+			err = errors.New("no connection and no error")
+		}
+		dialed <- result{conn, err}
+	}()
+	var r result
+	select {
+	case r = <-dialed:
+	case <-st.ctx.Done():
+		go func() {
+			if r := <-dialed; r.err == nil {
+				r.conn.Close()
+			}
+		}()
+		return stray
+	}
+	var sock socket
+	if r.err == nil {
+		if sock, r.err = share(r.conn); r.err != nil {
+			r.conn.Close()
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r.err != nil {
+		st.err = fmt.Errorf("dial: %w", r.err)
+		return refused
+	}
+	if closed(st.done) {
+		r.conn.Close()
+		sock.close()
+		return stray
+	}
+	st.conn, st.sock = r.conn, sock
+	return int(sock.fd)
+}
+
+// share makes a socket for the library out of a connection: a second handle of
+// a tcp connection, or one end of a pair for any other
+func share(conn net.Conn) (socket, error) {
+	if c, ok := conn.(*net.TCPConn); ok {
+		return duplicate(c)
+	}
+	sock, near, err := pair()
+	if err != nil {
+		return sock, err
+	}
+	go func() {
+		io.Copy(conn, near)
+		conn.Close()
+	}()
+	go func() {
+		io.Copy(near, conn)
+		near.Close()
+	}()
+	return sock, nil
+}
