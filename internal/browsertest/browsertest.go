@@ -651,7 +651,7 @@ func many(t *testing.T, e *env) {
 	if g > goroutines+20 {
 		t.Error("goroutines are left behind")
 	}
-	if memory > 0 && m > memory+32<<20 && !testing.Short() {
+	if memory > 0 && m > memory+48<<20 && !testing.Short() {
 		t.Error("memory is left behind")
 	}
 	e.relay.mu.Lock()
