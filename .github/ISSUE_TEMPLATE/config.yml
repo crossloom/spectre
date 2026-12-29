@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: manual
+    url: https://github.com/crossloom/spectre/blob/master/man
+    about: api, browsers and limits

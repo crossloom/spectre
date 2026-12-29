@@ -1,0 +1,90 @@
+name: build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch: # the update workflow starts it for its branch
+
+# a newer push replaces the run of an older one
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CGO_ENABLED: 0
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./... && go vet -tags mage ./magefiles
+      - name: every system there is a library for
+        run: |
+          for target in linux/386 linux/arm linux/arm64 linux/loong64 linux/riscv64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
+            echo "$target"
+            GOOS=${target%/*} GOARCH=${target#*/} go vet ./...
+          done
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 -v ./cronet
+      - name: race detector
+        run: go test -count=1 -short -race ./cronet
+        env:
+          CGO_ENABLED: 1
+      - name: "386"
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -q
+          sudo apt-get install -qy libc6:i386 libgcc-s1:i386
+          GOARCH=386 go test -count=1 -short ./cronet
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go tool mage dylib
+      - run: SPECTRE_CRONET=$PWD/bin/libcronet.dylib go test -count=1 -short -v ./cronet
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 -short -v ./cronet

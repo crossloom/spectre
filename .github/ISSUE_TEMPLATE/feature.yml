@@ -1,0 +1,29 @@
+name: feature request
+description: propose a feature, a browser or an api change
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: area
+      options:
+        - client and streams
+        - cronet
+        - new browser
+        - build
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: proposal
+      placeholder: what should change
+    validations:
+      required: true
+  - type: textarea
+    id: rationale
+    attributes:
+      label: rationale
+      placeholder: concrete use case, such as the transport that needs it
+    validations:
+      required: true
