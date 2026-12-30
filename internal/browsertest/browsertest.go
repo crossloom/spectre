@@ -38,6 +38,7 @@ func Run(t *testing.T, library string, new New) {
 				"cut":         cut,
 				"half close":  halfClose,
 				"headers":     headers,
+				"requests":    requests,
 				"status":      status,
 				"no response": noResponse,
 				"certificate": certificate,
@@ -250,6 +251,50 @@ func headers(t *testing.T, e *env) {
 	if err := echo(open(t, c), "after refused headers"); err != nil {
 		t.Error(err)
 	}
+}
+
+func requests(t *testing.T, e *env) {
+	c := e.client(t, e.config("/s/echo?of=the+url"))
+	for _, x := range []struct {
+		r    spectre.Request
+		body int
+		want string
+	}{
+		{spectre.Request{Method: "GET", Path: "/s/what?a=b%20c&d", NoBody: true}, 0, "GET /s/what?a=b%20c&d length 0, 0"},
+		{spectre.Request{Method: "POST", Path: "/s/what", NoBody: true}, 0, "POST /s/what length 0, 0"},
+		{spectre.Request{Method: "PUT", Path: "/s/what", Header: http.Header{"Content-Length": {"100000"}}}, 100000, "PUT /s/what length 100000, 100000"},
+		{spectre.Request{Method: "POST", Path: "/s/what"}, 10, "POST /s/what length -1, 10"},
+	} {
+		s, err := c.Do(t.Context(), x.r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.SetDeadline(time.Now().Add(soon))
+		if x.r.NoBody {
+			if _, err := s.Write([]byte("x")); err == nil {
+				t.Errorf("%s: write without a body", x.want)
+			}
+		} else if _, err := s.Write(random(x.body)); err != nil {
+			t.Error(err)
+		}
+		if err := s.CloseWrite(); err != nil {
+			t.Error(err)
+		}
+		if b, err := io.ReadAll(s); err != nil || string(b) != x.want {
+			t.Errorf("%q, %v, want %q", b, err, x.want)
+		}
+		s.Close()
+	}
+	for _, r := range []spectre.Request{
+		{Method: "GET", Path: ""}, {Method: "GET", Path: "s/what"}, {Method: "GET", Path: "//other.example/"},
+		{Method: "GET", Path: "https://other.example/"}, {Method: "GET", Path: "/s/what#a"}, {Path: "/s/what"}, {Method: "GET /", Path: "/s/what"},
+	} {
+		if s, err := c.Do(t.Context(), r); err == nil {
+			s.Close()
+			t.Errorf("%+v was sent", r)
+		}
+	}
+	e.relay.want(t, 1)
 }
 
 func status(t *testing.T, e *env) {

@@ -13,7 +13,10 @@ import (
 // one Open getting onto the connection, and the one dial it may cause
 type start struct {
 	began    time.Time
+	url      string
+	method   string
 	header   *headerArray
+	noBody   bool
 	ctx      context.Context // for the dial
 	cancel   context.CancelFunc
 	done     chan struct{}

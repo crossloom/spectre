@@ -10,6 +10,7 @@ synopsis
        lib, err := cronet.Fetch(ctx, "")
        c, err := cronet.New(spectre.Config{Library: lib, ...})
        s, err := c.Open(ctx, header)
+       s, err := c.Do(ctx, spectre.Request{Method: "GET", ...})
 
 description
        spectre opens streams to a server through the network code of a
@@ -37,6 +38,10 @@ config
 client
        Open(ctx, header) starts a stream and returns when the request is on
        its way, before the response. ctx limits only Open.
+
+       Do(ctx, request) is Open for another method and path of the same host.
+       a request without a body ends with its header. nothing is added to it:
+       a content-length has to be among the headers.
 
        the first Open makes the connection and the others wait for it. after
        the connection is lost the next Open makes another. there is one tls

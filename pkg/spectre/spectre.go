@@ -22,11 +22,23 @@ type Client interface {
 	// while there is no connection one Open makes it and the others wait. ctx
 	// limits only Open
 	Open(ctx context.Context, header http.Header) (Stream, error)
+	// Do is Open for any other request
+	Do(ctx context.Context, r Request) (Stream, error)
 	// CloseConnections ends the connection and its streams. the client can
 	// still be used
 	CloseConnections()
 	// Close ends everything and waits until it is gone
 	Close() error
+}
+
+// Request is one to the host of the url
+type Request struct {
+	Method string
+	// with the query, instead of that of the url
+	Path   string
+	Header http.Header
+	// the request ends with its header
+	NoBody bool
 }
 
 // Read returns io.EOF when the server has ended the response. Close resets a
@@ -78,6 +90,7 @@ type Config struct {
 // a Config after its checks, for the browser packages
 type Checked struct {
 	Config
+	Host string // of URL, with its port if it has one
 	Addr string // host:port of URL
 }
 
@@ -113,5 +126,5 @@ func (c Config) Check() (*Checked, error) {
 	if port == "" {
 		port = "443"
 	}
-	return &Checked{Config: c, Addr: net.JoinHostPort(u.Hostname(), port)}, nil
+	return &Checked{Config: c, Host: u.Host, Addr: net.JoinHostPort(u.Hostname(), port)}, nil
 }

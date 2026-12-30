@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -133,7 +134,23 @@ func (c *Client) Version() string {
 // Open is that of spectre.Client. streams start one after another, so at most
 // one handshake is under way
 func (c *Client) Open(ctx context.Context, header http.Header) (spectre.Stream, error) {
-	h, err := newHeaders(header)
+	return c.do(ctx, c.conf.URL, spectre.Request{Method: "POST", Header: header})
+}
+
+// Do is that of spectre.Client
+func (c *Client) Do(ctx context.Context, r spectre.Request) (spectre.Stream, error) {
+	u, err := url.ParseRequestURI(r.Path)
+	if err != nil || !strings.HasPrefix(r.Path, "/") || strings.HasPrefix(r.Path, "//") || strings.ContainsRune(r.Path, '#') {
+		return nil, fmt.Errorf("cronet: path %q must be /path", r.Path)
+	}
+	if r.Method == "" || strings.ContainsFunc(r.Method, func(c rune) bool { return c < 'A' || c > 'Z' }) {
+		return nil, fmt.Errorf("cronet: method %q", r.Method)
+	}
+	return c.do(ctx, "https://"+c.conf.Host+u.RequestURI(), r)
+}
+
+func (c *Client) do(ctx context.Context, url string, r spectre.Request) (spectre.Stream, error) {
+	h, err := newHeaders(r.Header)
 	if err != nil {
 		return nil, fmt.Errorf("cronet: %w", err)
 	}
@@ -151,6 +168,7 @@ func (c *Client) Open(ctx context.Context, header http.Header) (spectre.Stream, 
 		return nil, context.Cause(ctx)
 	}
 	st := newStart(c.ctx, h)
+	st.url, st.method, st.noBody = url, r.Method, r.NoBody
 	if err := c.launch(st); err != nil {
 		st.cancel()
 		<-c.turn
@@ -198,10 +216,11 @@ func (c *Client) launch(st *start) error {
 		return net.ErrClosed
 	}
 	s := newStream(c)
+	s.ended = st.noBody
 	s.ptr = c.lib.streamCreate(c.streams, 0, unsafe.Pointer(&c.lib.callbacks))
 	streams.Store(s.ptr, s)
 	c.start, st.s = st, s
-	if code := c.lib.streamStart(s.ptr, c.conf.URL, priority, "POST", st.header, false); code != 0 {
+	if code := c.lib.streamStart(s.ptr, st.url, priority, st.method, st.header, st.noBody); code != 0 {
 		c.start = nil
 		streams.Delete(s.ptr)
 		c.lib.streamDestroy(s.ptr)

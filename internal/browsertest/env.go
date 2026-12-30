@@ -216,6 +216,11 @@ func backend(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Reason", "test")
 		w.WriteHeader(int(arg("code")))
 		io.WriteString(w, "no")
+	case "/s/what": // the request, when it has ended
+		n, err := io.Copy(io.Discard, r.Body)
+		if err == nil {
+			fmt.Fprintf(w, "%s %s length %d, %d", r.Method, r.URL.RequestURI(), r.ContentLength, n)
+		}
 	case "/s/silent": // no response before the request has ended
 		io.Copy(io.Discard, r.Body)
 	default:
